@@ -2,8 +2,8 @@
 # Rug Munch Media fleet standard (from fleet-template/Makefile.python.template)
 # Source of truth: https://git.rugmunch.io/RugMunchMedia/rugcharts
 #
-# Mixed Python (backend) + plain frontend repo. Backend generates charts;
-# frontend is a static asset bundle.
+# Mixed Python (backend) + Vite/React (frontend) repo. Backend serves OHLCV,
+# scoring and the /ws/trades stream; frontend/ is a React 19 + Vite SPA.
 #
 # Layout:
 #   backend/app/chart_generator.py    - matplotlib / lightweight-charts generators
@@ -11,7 +11,7 @@
 #   backend/app/routers/rugcharts.py  - FastAPI routes
 #   backend/app/telegram_bot/         - optional telegram chart delivery
 #   backend/app/static/               - generated chart assets
-#   frontend/src/components/          - static components (no package.json yet)
+#   frontend/src/                     - React 19 + Vite SPA (package.json, vitest, biome)
 
 SHELL := /bin/bash
 
@@ -30,25 +30,24 @@ dev: dev-backend ## Default dev target = backend FastAPI server
 dev-backend: ## Start backend on :8000 (uvicorn)
 	cd backend && uvicorn app.chart_generator:app --reload --host 0.0.0.0 --port 8000
 
-dev-frontend: ## Serve frontend/ static files on :5173 (python -m http.server)
-	cd frontend && python3 -m http.server 5173
+dev-frontend: ## Run the Vite dev server on :5173
+	cd frontend && npm run dev
 
 build-backend: ## Build backend Docker image
 	cd backend && docker build -t rugcharts-backend .
 
-build-frontend: ## Bundle frontend (no bundler configured - placeholder)
-	@echo "frontend is a static site - ship frontend/ as-is"
-	@test -d frontend/src/components
+build-frontend: ## Typecheck + bundle the frontend
+	cd frontend && npm run build
 
 build: build-backend ## Build backend image + verify frontend layout
 
-lint: lint-backend ## Lint backend (frontend has no JS linter configured)
+lint: lint-backend lint-frontend ## Lint backend + frontend
 
 lint-backend: ## Lint backend/app/ with ruff
 	cd backend && ruff check app/
 
-lint-frontend: ## Placeholder (no package.json in frontend/ yet)
-	@echo "no frontend linter configured yet"
+lint-frontend: ## Biome lint the frontend
+	cd frontend && npm run lint
 
 format: format-backend ## Format backend with ruff (writes)
 
@@ -56,8 +55,8 @@ format-backend: ## Format backend/app/ with ruff
 	cd backend && ruff format app/
 	cd backend && ruff check --fix app/
 
-format-frontend: ## Placeholder
-	@echo "no frontend formatter configured yet"
+format-frontend: ## Biome format the frontend
+	cd frontend && npm run format
 
 check: lint-backend ## Full check: lint + format
 
