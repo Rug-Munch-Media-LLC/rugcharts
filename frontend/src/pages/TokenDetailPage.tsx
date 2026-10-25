@@ -6,7 +6,6 @@ import LiveTradeTape from '@/components/rugcharts/LiveTradeTape'
 import RugPullWarning from '@/components/rugcharts/RugPullWarning'
 import ScamRiskMeter from '@/components/rugcharts/ScamRiskMeter'
 import TaCandleChart from '@/components/rugcharts/TaCandleChart'
-import { useLiveTrades } from '@/hooks/useLiveTrades'
 import { fetchOhlcv, type OhlcvCandle } from '@/services/rugchartsApi'
 
 /**
@@ -17,7 +16,7 @@ import { fetchOhlcv, type OhlcvCandle } from '@/services/rugchartsApi'
  *   - ScamRiskMeter  ← /api/v1/rugcharts/intel/{chain}/{pair}
  *   - RugPullWarning ← /api/v1/rugcharts/intel/{chain}/{pair}
  *   - AISignals      ← /api/v1/rugcharts/signals/{token}?chain=
- *   - LiveTradeTape  ← useLiveTrades (5s polling; WS when backend ships it)
+ *   - LiveTradeTape  ← WebSocket /ws/trades/{chain}/{pair}
  */
 export default function TokenDetailPage() {
   const { chain = 'solana', address = '' } = useParams<{ chain: string; address: string }>()
@@ -28,8 +27,6 @@ export default function TokenDetailPage() {
     staleTime: 60_000,
     enabled: Boolean(chain && address),
   })
-
-  const { trades, connected } = useLiveTrades(chain, address, 5000)
 
   const candles: OhlcvCandle[] = ohlcv.data?.candles ?? []
   const pairInfo = (ohlcv.data?.pair_info ?? {}) as Record<string, unknown>
@@ -118,14 +115,8 @@ export default function TokenDetailPage() {
       {/* Signals + Trade tape */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <AISignals chain={chain} tokenAddress={address} />
-        <LiveTradeTape chain={chain} tokenAddress={address} initialTrades={trades} />
+        <LiveTradeTape chain={chain} tokenAddress={address} />
       </div>
-
-      {connected && (
-        <p className="text-[10px] text-[#5C6080] text-center">
-          Trade tape polling every 5s (WebSocket stream not yet available on the backend).
-        </p>
-      )}
     </div>
   )
 }
