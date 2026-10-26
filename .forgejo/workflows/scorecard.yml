@@ -14,6 +14,10 @@ permissions: read-all
 
 jobs:
   scorecard:
+    # DISABLED (CI-truth audit 2026-10-26): ossf/scorecard-action needs a GitHub
+    # OIDC identity and the code-scanning SARIF upload endpoint. Forgejo mints
+    # neither, and cannot be made to, so every scheduled run here failed.
+    if: false
     runs-on: docker-x64
     permissions:
       security-events: write
