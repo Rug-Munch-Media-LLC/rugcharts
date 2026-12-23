@@ -135,7 +135,7 @@ jobs:
         run: covgate check coverage/coverage-final.json --base origin/main
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v5.0.0
+        uses: actions/upload-artifact@v3
         with:
           name: coverage-report
           path: |
@@ -148,7 +148,12 @@ jobs:
   backend:
     runs-on: docker-x64
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -173,7 +178,12 @@ jobs:
   sast:
     runs-on: docker-x64
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -243,7 +253,7 @@ jobs:
           k6 run tests/k6/smoke.js \
             -e BASE_URL=${{ vars.K6_TARGET_URL || 'https://charts.rugmunch.io' }} \
             --summary-export=tests/k6/results/smoke-summary.json
-      - uses: actions/upload-artifact@v5.0.0
+      - uses: actions/upload-artifact@v3
         if: always()
         with:
           name: k6-smoke-report
@@ -310,13 +320,20 @@ jobs:
     runs-on: docker-x64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Binary install instead of trivy-action: the runner cannot clone the
+      # action ("could not fetch remote 'origin': fatal: couldn't find remote
+      # ref 0.28.0"), and the binary is one curl away. Same scan, fewer moving
+      # parts — the pattern contextcrypto uses.
       - name: Trivy filesystem scan (BLOCKING on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          severity: 'HIGH,CRITICAL'
-          exit-code: '1'
+        env:
+          # The runner mounts HOME read-only, so trivy cannot create its DB
+          # under ~/.cache; give it a writable cache explicitly.
+          TRIVY_CACHE_DIR: /tmp/trivy
+        run: |
+          for i in 1 2 3; do
+            curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin && break || { [ "$i" -eq 3 ] && exit 1; echo "trivy install attempt $i failed — retrying"; sleep 15; }
+          done
+          trivy fs --cache-dir /tmp/trivy --severity HIGH,CRITICAL --exit-code 1 .
 
   # ── SBOM (CycloneDX) ─────────────────────────────────────────────
   sbom:
@@ -329,7 +346,7 @@ jobs:
         with:
           format: cyclonedx-json
           output: sbom.cyclonedx.json
-      - uses: actions/upload-artifact@v5.0.0
+      - uses: actions/upload-artifact@v3
         with:
           name: sbom
           path: sbom.cyclonedx.json
@@ -384,7 +401,12 @@ jobs:
     runs-on: docker-x64
     needs: [backend]
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -401,7 +423,12 @@ jobs:
     needs: [backend]
     continue-on-error: true  # informational only for now
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
