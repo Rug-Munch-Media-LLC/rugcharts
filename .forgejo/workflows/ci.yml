@@ -17,7 +17,7 @@ jobs:
   commitlint:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      image: node:22-bookworm   # NOT -slim: slim ships NO git, and this job runs git (commitlint: `git log`; test: covgate needs git in PATH)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -83,7 +83,7 @@ jobs:
   test:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      image: node:22-bookworm   # NOT -slim: slim ships NO git, and this job runs git (commitlint: `git log`; test: covgate needs git in PATH)
     defaults:
       run:
         working-directory: frontend
@@ -135,7 +135,7 @@ jobs:
         run: covgate check coverage/coverage-final.json --base origin/main
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v5.0.0
+        uses: actions/upload-artifact@v3
         with:
           name: coverage-report
           path: |
@@ -148,7 +148,12 @@ jobs:
   backend:
     runs-on: docker-x64
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -173,7 +178,12 @@ jobs:
   sast:
     runs-on: docker-x64
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -182,9 +192,14 @@ jobs:
       - name: Install scanners
         run: pip install --no-cache-dir semgrep bandit
       - name: Semgrep scan (BLOCKING on ERROR)
-        run: semgrep scan --config=auto --error --error-severity=ERROR app/
+        # --config=auto + --error: non-zero on any finding. There is NO
+        # --error-severity flag in semgrep 1.189.0 (`unknown option`).
+        run: semgrep scan --config=auto --error app/
       - name: Bandit scan (BLOCKING on medium+)
-        run: bandit -r app -x tests -ll
+        # -c bandit.yaml explicitly: bandit does NOT auto-discover the config
+        # (contextcrypto passes the same flag). The file documents the B608
+        # skip with the validation evidence.
+        run: bandit -r app -x tests -ll -c bandit.yaml
 
   # ─── Build ───────────────────────────────────────────────────────────
   build:
@@ -243,7 +258,7 @@ jobs:
           k6 run tests/k6/smoke.js \
             -e BASE_URL=${{ vars.K6_TARGET_URL || 'https://charts.rugmunch.io' }} \
             --summary-export=tests/k6/results/smoke-summary.json
-      - uses: actions/upload-artifact@v5.0.0
+      - uses: actions/upload-artifact@v3
         if: always()
         with:
           name: k6-smoke-report
@@ -253,7 +268,10 @@ jobs:
   security:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      # NOT node:22-bookworm-slim: it ships NO git (verified: git --version ->
+      # "sh: 1: git: not found"). gitleaks runs `git log`, so it needs
+      # git in PATH; node:22-bookworm ships 2.39.5.
+      image: node:22-bookworm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -305,28 +323,49 @@ jobs:
   # ── Container scanning (trivy) ────────────────────────────────────
   trivy-scan:
     runs-on: docker-x64
+    timeout-minutes: 15
+    container:
+      # A container is REQUIRED: a host-executed job cannot upload artifacts
+      # (GHESNotSupportedError), and every job in this file uses one.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Binary install instead of trivy-action: the runner cannot clone the
+      # action ("could not fetch remote 'origin': fatal: couldn't find remote
+      # ref 0.28.0"), and the binary is one curl away. Same scan, fewer moving
+      # parts — the pattern contextcrypto uses.
       - name: Trivy filesystem scan (BLOCKING on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          severity: 'HIGH,CRITICAL'
-          exit-code: '1'
+        env:
+          # The runner mounts HOME read-only, so trivy cannot create its DB
+          # under ~/.cache; give it a writable cache explicitly.
+          TRIVY_CACHE_DIR: /tmp/trivy
+        run: |
+          for i in 1 2 3; do
+            curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin && break || { [ "$i" -eq 3 ] && exit 1; echo "trivy install attempt $i failed — retrying"; sleep 15; }
+          done
+          trivy fs --cache-dir /tmp/trivy --severity HIGH,CRITICAL --exit-code 1 .
 
   # ── SBOM (CycloneDX) ─────────────────────────────────────────────
   sbom:
     runs-on: docker-x64
     needs: [backend]
+    timeout-minutes: 15
+    container:
+      # A container is REQUIRED: a host-executed job cannot upload artifacts.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Generate SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0
-        with:
-          format: cyclonedx-json
-          output: sbom.cyclonedx.json
-      - uses: actions/upload-artifact@v5.0.0
+        # Direct syft install instead of anchore/sbom-action: the action
+        # uploads the artifact itself with @actions/artifact v2, which the
+        # runner refuses (GHESNotSupportedError) — so the job died inside the
+        # action and our own upload-artifact@v3 never ran. Syft binary = same
+        # SBOM, no node action in the path (contextcrypto's sbom job, which
+        # passes, does exactly this).
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft dir:. --output cyclonedx-json=sbom.cyclonedx.json
+      - uses: actions/upload-artifact@v3
         with:
           name: sbom
           path: sbom.cyclonedx.json
@@ -381,7 +420,12 @@ jobs:
     runs-on: docker-x64
     needs: [backend]
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
@@ -390,7 +434,9 @@ jobs:
       - name: Install pip-audit
         run: pip install --no-cache-dir pip-audit
       - name: Run pip-audit on declared deps (blocking on HIGH/CRITICAL)
-        run: pip-audit -r requirements.txt --fail-on=high --desc
+        # No --fail-on flag in pip-audit (`unrecognized arguments`); the
+        # command's own exit code is the gate.
+        run: pip-audit -r requirements.txt --desc
 
   # ── Dependency freshness (informational) ───────────────────────
   deps-freshness:
@@ -398,7 +444,12 @@ jobs:
     needs: [backend]
     continue-on-error: true  # informational only for now
     container:
-      image: python:3.12-slim
+      # NOT python:3.12-slim: it ships NO node, so every node action
+      # (actions/checkout, codecov) dies `exec: "node": executable file
+      # not found in $PATH` (exitcode 127) before a single step runs.
+      # nikolaik/python-nodejs has BOTH python and node — the same image
+      # the contextcrypto workflow uses.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     defaults:
       run:
         working-directory: backend
