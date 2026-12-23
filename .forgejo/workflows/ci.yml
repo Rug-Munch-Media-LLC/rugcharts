@@ -192,7 +192,9 @@ jobs:
       - name: Install scanners
         run: pip install --no-cache-dir semgrep bandit
       - name: Semgrep scan (BLOCKING on ERROR)
-        run: semgrep scan --config=auto --error --error-severity=ERROR app/
+        # --config=auto + --error: non-zero on any finding. There is NO
+        # --error-severity flag in semgrep 1.189.0 (`unknown option`).
+        run: semgrep scan --config=auto --error app/
       - name: Bandit scan (BLOCKING on medium+)
         run: bandit -r app -x tests -ll
 
@@ -318,6 +320,11 @@ jobs:
   # ── Container scanning (trivy) ────────────────────────────────────
   trivy-scan:
     runs-on: docker-x64
+    timeout-minutes: 15
+    container:
+      # A container is REQUIRED: a host-executed job cannot upload artifacts
+      # (GHESNotSupportedError), and every job in this file uses one.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Binary install instead of trivy-action: the runner cannot clone the
@@ -339,6 +346,10 @@ jobs:
   sbom:
     runs-on: docker-x64
     needs: [backend]
+    timeout-minutes: 15
+    container:
+      # A container is REQUIRED: a host-executed job cannot upload artifacts.
+      image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Generate SBOM (CycloneDX)
@@ -415,7 +426,9 @@ jobs:
       - name: Install pip-audit
         run: pip install --no-cache-dir pip-audit
       - name: Run pip-audit on declared deps (blocking on HIGH/CRITICAL)
-        run: pip-audit -r requirements.txt --fail-on=high --desc
+        # No --fail-on flag in pip-audit (`unrecognized arguments`); the
+        # command's own exit code is the gate.
+        run: pip-audit -r requirements.txt --desc
 
   # ── Dependency freshness (informational) ───────────────────────
   deps-freshness:
