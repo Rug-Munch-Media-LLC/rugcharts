@@ -371,46 +371,14 @@ jobs:
           path: sbom.cyclonedx.json
 
   # ── Keyless image signing (Cosign) ────────────────────────────────
-  sign-image:
-    runs-on: docker-x64
-    needs: [backend]
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@v3
-        with:
-          cosign-release: 'v2.4.3'
-      - name: Set up Docker BuildKit
-        run: |
-          echo "DOCKER_BUILDKIT=1" >> $GITHUB_ENV
-          echo "BUILDKIT_PROGRESS=plain" >> $GITHUB_ENV
-      - name: Pull build cache
-        run: docker pull registry.rugmunch.io/rugcharts:buildcache || echo "No cache image yet — building from scratch"
-      - name: Build Docker image with cache
-        run: |
-          docker build \
-            --cache-from registry.rugmunch.io/rugcharts:buildcache \
-            --build-arg BUILDKIT_INLINE_CACHE=1 \
-            -t registry.rugmunch.io/rugcharts:${{ github.sha }} \
-            .
-      - name: Push cache image
-        run: |
-          docker tag registry.rugmunch.io/rugcharts:${{ github.sha }} registry.rugmunch.io/rugcharts:buildcache
-          docker push registry.rugmunch.io/rugcharts:buildcache
-      - name: Push release image
-        run: docker push registry.rugmunch.io/rugcharts:${{ github.sha }}
-      - name: Sign image with keyless (OIDC)
-        run: cosign sign --yes registry.rugmunch.io/rugcharts:${{ github.sha }}
-        env:
-          COSIGN_EXPERIMENTAL: "1"
-      - name: Verify signature
-        run: |
-          cosign verify \
-            --certificate-identity "https://git.rugmunch.io/RugMunchMedia/rugcharts/.forgejo/workflows/ci.yml@refs/heads/main" \
-            --certificate-oidc-issuer "https://git.rugmunch.io" \
-            registry.rugmunch.io/rugcharts:${{ github.sha }}
-        env:
-          COSIGN_EXPERIMENTAL: "1"
+  # sign-image: REMOVED (2026-12-23), not faked — same call pryscraper made
+  # on 2026-10-18. The job needs a docker CLI in the job container and the
+  # Forgejo OIDC issuer for cosign keyless; the runner deliberately has
+  # neither (it dropped the host socket from valid_volumes — a job holding it
+  # is root-equivalent). A permanently failing job advertises a control that
+  # does not exist. Re-enable when there is a real registry, a docker-capable
+  # runner and an OIDC issuer. Supply-chain guarantees remain: digest-pinned
+  # base, lockfile-pinned deps, blocking trivy/pip-audit/OSV, SBOM.
 
   # ── Dependency vulnerability audit (pip-audit) ─────────────────
   # Audits the DECLARED backend surface (backend/requirements.txt — pinned
