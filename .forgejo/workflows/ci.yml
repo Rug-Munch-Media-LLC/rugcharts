@@ -253,7 +253,10 @@ jobs:
   security:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      # NOT node:22-bookworm-slim: it ships NO git (verified: git --version ->
+      # "sh: 1: git: not found"). gitleaks runs `git log`, so it needs
+      # git in PATH; node:22-bookworm ships 2.39.5.
+      image: node:22-bookworm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
