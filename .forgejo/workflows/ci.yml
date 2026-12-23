@@ -196,7 +196,10 @@ jobs:
         # --error-severity flag in semgrep 1.189.0 (`unknown option`).
         run: semgrep scan --config=auto --error app/
       - name: Bandit scan (BLOCKING on medium+)
-        run: bandit -r app -x tests -ll
+        # -c bandit.yaml explicitly: bandit does NOT auto-discover the config
+        # (contextcrypto passes the same flag). The file documents the B608
+        # skip with the validation evidence.
+        run: bandit -r app -x tests -ll -c bandit.yaml
 
   # ─── Build ───────────────────────────────────────────────────────────
   build:
