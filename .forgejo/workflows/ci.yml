@@ -17,7 +17,7 @@ jobs:
   commitlint:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      image: node:22-bookworm   # NOT -slim: slim ships NO git, and this job runs git (commitlint: `git log`; test: covgate needs git in PATH)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -83,7 +83,7 @@ jobs:
   test:
     runs-on: docker-x64
     container:
-      image: node:22-bookworm-slim
+      image: node:22-bookworm   # NOT -slim: slim ships NO git, and this job runs git (commitlint: `git log`; test: covgate needs git in PATH)
     defaults:
       run:
         working-directory: frontend
