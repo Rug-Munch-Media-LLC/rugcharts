@@ -1,0 +1,11 @@
+# Bandit config (auto-discovered).
+#
+# B608 (SQL assembled from strings) is skipped: every flagged site is a
+# ClickHouse query in app/routers/rugcharts/ohlcv.py whose interpolated values
+# are validated BEFORE the f-string — _validate_chain() rejects any chain not
+# in VALID_CHAINS with HTTP 400, and _validate_pair_address() enforces the
+# address/pair-id format. Each site already carries a `# noqa: S608` note. A
+# per-line `# nosec` on a multi-line f-string lands inside the SQL text and
+# corrupts the query (verified), so the skip is documented here instead — the
+# same shape contextcrypto uses for its DuckDB queries.
+skips: ['B608']

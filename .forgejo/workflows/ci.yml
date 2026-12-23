@@ -353,10 +353,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Generate SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0
-        with:
-          format: cyclonedx-json
-          output: sbom.cyclonedx.json
+        # Direct syft install instead of anchore/sbom-action: the action
+        # uploads the artifact itself with @actions/artifact v2, which the
+        # runner refuses (GHESNotSupportedError) — so the job died inside the
+        # action and our own upload-artifact@v3 never ran. Syft binary = same
+        # SBOM, no node action in the path (contextcrypto's sbom job, which
+        # passes, does exactly this).
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft dir:. --output cyclonedx-json=sbom.cyclonedx.json
       - uses: actions/upload-artifact@v3
         with:
           name: sbom
